@@ -29,7 +29,9 @@ REST API сервис «Распределение общих расходов»
 - `POST /api/groups/{id}/settlements` — фиксация погашения долга
 - `GET /api/groups/{id}/balances` — расчёт балансов и оптимальных переводов
 
-Полная OpenAPI 3.0.3 спецификация и интерактивный Swagger UI находятся в папке `docs/` (`docs/openapi.yaml` и `docs/index.html`).
+Интерактивная документация Swagger UI (GitHub Pages): https://egor-mushketov.github.io/expense-splitter-api/
+
+Исходная спецификация OpenAPI 3.0.3 и шаблон страницы находятся в папке `docs/` (`docs/openapi.yaml` и `docs/index.html`).
 
 ## Локальный запуск и тестирование
 
