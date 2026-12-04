@@ -1,10 +1,12 @@
 package com.mpei.expensesplitter.dto;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -16,6 +18,13 @@ import java.util.List;
  */
 public final class ApiDtos {
 
+    public static final int GROUP_NAME_MAX_LENGTH = 100;
+    public static final int EXPENSE_TITLE_MAX_LENGTH = 100;
+    public static final int PARTICIPANT_NAME_MAX_LENGTH = 50;
+    public static final String PARTICIPANT_NAME_PATTERN = ".*[\\p{L}\\p{N}].*";
+    public static final String MIN_AMOUNT = "0.01";
+    public static final String MAX_AMOUNT = "100000000.00";
+
     private ApiDtos() {
     }
 
@@ -24,30 +33,35 @@ public final class ApiDtos {
 
     public record CreateGroupRequest(
             @NotBlank(message = "Group name must not be blank")
-            @Size(max = 120, message = "Group name must be at most 120 characters")
+            @Size(max = GROUP_NAME_MAX_LENGTH, message = "Group name must be at most 100 characters")
             String name,
             @Size(max = 10, message = "Currency must be at most 10 characters")
             String currency,
             @NotEmpty(message = "Group must have at least one participant")
             List<@NotBlank(message = "Participant name must not be blank")
-                    @Size(max = 100, message = "Participant name must be at most 100 characters") String> participants
+                    @Size(max = PARTICIPANT_NAME_MAX_LENGTH, message = "Participant name must be at most 50 characters")
+                    @Pattern(regexp = PARTICIPANT_NAME_PATTERN,
+                            message = "Participant name must contain at least one letter or digit") String> participants
     ) {
     }
 
     public record AddParticipantRequest(
             @NotBlank(message = "Participant name must not be blank")
-            @Size(max = 100, message = "Participant name must be at most 100 characters")
+            @Size(max = PARTICIPANT_NAME_MAX_LENGTH, message = "Participant name must be at most 50 characters")
+            @Pattern(regexp = PARTICIPANT_NAME_PATTERN,
+                    message = "Participant name must contain at least one letter or digit")
             String name
     ) {
     }
 
     public record CreateExpenseRequest(
             @NotBlank(message = "Expense title must not be blank")
-            @Size(max = 200, message = "Expense title must be at most 200 characters")
+            @Size(max = EXPENSE_TITLE_MAX_LENGTH, message = "Expense title must be at most 100 characters")
             String title,
             @NotNull(message = "Amount is required")
-            @DecimalMin(value = "0.01", message = "Amount must be greater than 0")
-            @Digits(integer = 15, fraction = 2, message = "Amount must have at most 2 decimal places")
+            @DecimalMin(value = MIN_AMOUNT, message = "Amount must be greater than 0")
+            @DecimalMax(value = MAX_AMOUNT, message = "Amount must not exceed 100000000.00")
+            @Digits(integer = 9, fraction = 2, message = "Amount must have at most 9 integer and 2 decimal digits")
             BigDecimal amount,
             @NotNull(message = "Payer ID is required")
             Long payerId,
@@ -62,8 +76,9 @@ public final class ApiDtos {
             @NotNull(message = "Receiver participant ID is required")
             Long toParticipantId,
             @NotNull(message = "Amount is required")
-            @DecimalMin(value = "0.01", message = "Amount must be greater than 0")
-            @Digits(integer = 15, fraction = 2, message = "Amount must have at most 2 decimal places")
+            @DecimalMin(value = MIN_AMOUNT, message = "Amount must be greater than 0")
+            @DecimalMax(value = MAX_AMOUNT, message = "Amount must not exceed 100000000.00")
+            @Digits(integer = 9, fraction = 2, message = "Amount must have at most 9 integer and 2 decimal digits")
             BigDecimal amount
     ) {
     }
