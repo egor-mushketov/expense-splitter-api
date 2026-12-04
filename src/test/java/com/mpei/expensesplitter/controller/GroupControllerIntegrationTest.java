@@ -304,6 +304,130 @@ class GroupControllerIntegrationTest {
     }
 
     @Test
+    void validationConstraintsRejectOversizedStringsGarbageNamesAndExcessiveAmounts() throws Exception {
+        // 400 when group name > 100 chars
+        String longGroupName = "Г".repeat(101);
+        mockMvc.perform(post("/api/groups")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "%s",
+                                  "participants": ["Анна", "Иван"]
+                                }
+                                """.formatted(longGroupName)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty())
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        // 400 when participant name > 50 chars during group creation
+        String longParticipantName = "У".repeat(51);
+        mockMvc.perform(post("/api/groups")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Поход",
+                                  "participants": ["%s", "Иван"]
+                                }
+                                """.formatted(longParticipantName)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty())
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        // 400 when participant name contains only punctuation/symbols during group creation
+        for (String garbageName : new String[]{"---", "№%"}) {
+            mockMvc.perform(post("/api/groups")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "name": "Поход",
+                                      "participants": ["%s", "Иван"]
+                                    }
+                                    """.formatted(garbageName)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").isNotEmpty())
+                    .andExpect(jsonPath("$.timestamp").isNotEmpty());
+        }
+
+        // Valid group with allowed punctuation/digits in participant names
+        MvcResult created = mockMvc.perform(post("/api/groups")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Поездка",
+                                  "participants": ["Анна-2", "Иван (СПб)"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode groupJson = objectMapper.readTree(created.getResponse().getContentAsString());
+        long groupId = groupJson.get("id").asLong();
+        long annaId = groupJson.get("participants").get(0).get("id").asLong();
+        long ivanId = groupJson.get("participants").get(1).get("id").asLong();
+
+        // 400 when adding participant with name > 50 chars
+        mockMvc.perform(post("/api/groups/{id}/participants", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s"}
+                                """.formatted(longParticipantName)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+
+        // 400 when adding participant with only special characters
+        for (String garbageName : new String[]{"---", "№%"}) {
+            mockMvc.perform(post("/api/groups/{id}/participants", groupId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name": "%s"}
+                                    """.formatted(garbageName)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").isNotEmpty());
+        }
+
+        // 400 when expense title > 100 chars
+        String longExpenseTitle = "Т".repeat(101);
+        mockMvc.perform(post("/api/groups/{id}/expenses", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "%s",
+                                  "amount": 500.00,
+                                  "payerId": %d,
+                                  "participantIds": [%d, %d]
+                                }
+                                """.formatted(longExpenseTitle, annaId, annaId, ivanId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+
+        // 400 when expense amount > 100000000.00
+        mockMvc.perform(post("/api/groups/{id}/expenses", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Яхта",
+                                  "amount": 100000000.01,
+                                  "payerId": %d,
+                                  "participantIds": [%d, %d]
+                                }
+                                """.formatted(annaId, annaId, ivanId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+
+        // 400 when settlement amount > 100000000.00
+        mockMvc.perform(post("/api/groups/{id}/settlements", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fromParticipantId": %d,
+                                  "toParticipantId": %d,
+                                  "amount": 100000000.01
+                                }
+                                """.formatted(ivanId, annaId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+    }
+
+    @Test
     void corsAndPrivateNetworkAccessHeadersAreReturnedOnPreflightAndRequests() throws Exception {
         String origin = "https://egor-mushketov.github.io";
 

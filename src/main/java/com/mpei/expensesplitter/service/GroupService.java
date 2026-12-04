@@ -1,5 +1,6 @@
 package com.mpei.expensesplitter.service;
 
+import com.mpei.expensesplitter.dto.ApiDtos;
 import com.mpei.expensesplitter.dto.ApiDtos.AddParticipantRequest;
 import com.mpei.expensesplitter.dto.ApiDtos.CreateExpenseRequest;
 import com.mpei.expensesplitter.dto.ApiDtos.CreateGroupRequest;
@@ -37,10 +38,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class GroupService {
+
+    private static final Pattern PARTICIPANT_NAME_REGEX = Pattern.compile(ApiDtos.PARTICIPANT_NAME_PATTERN);
+    private static final BigDecimal MIN_AMOUNT = new BigDecimal(ApiDtos.MIN_AMOUNT);
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal(ApiDtos.MAX_AMOUNT);
 
     private final GroupRepository groupRepository;
     private final ParticipantRepository participantRepository;
@@ -68,16 +74,19 @@ public class GroupService {
 
     @Transactional
     public GroupDetailDto createGroup(CreateGroupRequest request) {
-        String name = normalizeNonBlank(request.name(), "Group name");
+        String name = normalizeText(request.name(), "Group name", ApiDtos.GROUP_NAME_MAX_LENGTH);
         String currency = (request.currency() == null || request.currency().isBlank())
                 ? "RUB"
                 : request.currency().trim();
+        if (request.participants() == null || request.participants().isEmpty()) {
+            throw ApiException.badRequest("Group must have at least one participant");
+        }
 
         Set<String> seenNames = new HashSet<>();
         GroupEntity group = new GroupEntity(name, currency);
 
         for (String rawParticipant : request.participants()) {
-            String participantName = normalizeNonBlank(rawParticipant, "Participant name");
+            String participantName = normalizeParticipantName(rawParticipant);
             String key = participantName.toLowerCase(Locale.ROOT);
             if (!seenNames.add(key)) {
                 throw ApiException.badRequest("Duplicate participant name: " + participantName);
@@ -108,7 +117,7 @@ public class GroupService {
     @Transactional
     public ParticipantDto addParticipant(Long groupId, AddParticipantRequest request) {
         GroupEntity group = findGroupOrThrow(groupId);
-        String name = normalizeNonBlank(request.name(), "Participant name");
+        String name = normalizeParticipantName(request.name());
         String normalized = name.toLowerCase(Locale.ROOT);
 
         boolean duplicate = group.getParticipants().stream()
@@ -125,7 +134,7 @@ public class GroupService {
     @Transactional
     public ExpenseDto addExpense(Long groupId, CreateExpenseRequest request) {
         GroupEntity group = findGroupOrThrow(groupId);
-        String title = normalizeNonBlank(request.title(), "Expense title");
+        String title = normalizeText(request.title(), "Expense title", ApiDtos.EXPENSE_TITLE_MAX_LENGTH);
         BigDecimal amount = normalizePositiveAmount(request.amount());
 
         Map<Long, ParticipantEntity> participantsById = indexParticipants(group);
@@ -234,20 +243,39 @@ public class GroupService {
                 .collect(Collectors.toMap(ParticipantEntity::getId, Function.identity()));
     }
 
-    private static String normalizeNonBlank(String value, String fieldLabel) {
+    private static String normalizeText(String value, String fieldLabel, int maxLength) {
         if (value == null || value.isBlank()) {
             throw ApiException.badRequest(fieldLabel + " must not be blank");
         }
-        return value.trim();
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw ApiException.badRequest(fieldLabel + " must be at most " + maxLength + " characters");
+        }
+        return trimmed;
+    }
+
+    private static String normalizeParticipantName(String value) {
+        String trimmed = normalizeText(value, "Participant name", ApiDtos.PARTICIPANT_NAME_MAX_LENGTH);
+        if (!PARTICIPANT_NAME_REGEX.matcher(trimmed).matches()) {
+            throw ApiException.badRequest("Participant name must contain at least one letter or digit");
+        }
+        return trimmed;
     }
 
     private static BigDecimal normalizePositiveAmount(BigDecimal rawAmount) {
         if (rawAmount == null) {
             throw ApiException.badRequest("Amount is required");
         }
+        BigDecimal stripped = rawAmount.stripTrailingZeros();
+        if (stripped.scale() > 2) {
+            throw ApiException.badRequest("Amount must have at most 2 decimal places");
+        }
         BigDecimal scaled = rawAmount.setScale(2, RoundingMode.UNNECESSARY);
-        if (scaled.compareTo(BigDecimal.ZERO) <= 0) {
+        if (scaled.compareTo(MIN_AMOUNT) < 0) {
             throw ApiException.badRequest("Amount must be greater than 0");
+        }
+        if (scaled.compareTo(MAX_AMOUNT) > 0) {
+            throw ApiException.badRequest("Amount must not exceed " + ApiDtos.MAX_AMOUNT);
         }
         return scaled;
     }
